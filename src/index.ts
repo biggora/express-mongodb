@@ -83,12 +83,34 @@ interface NormalizedOptions {
 }
 
 function normalizeOptions(options: BaseSessionStoreOptions): NormalizedOptions {
+    const collectionName = options.collectionName ?? options.collection ?? DEFAULT_COLLECTION_NAME;
+    const ttlSeconds = options.ttlSeconds ?? DEFAULT_TTL_SECONDS;
+    const clearIntervalSeconds = options.clearIntervalSeconds ?? options.clear_interval ?? 0;
+
+    if (typeof collectionName !== "string" || collectionName.trim().length === 0) {
+        throw new RangeError("collectionName must be a non-empty string");
+    }
+
+    if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+        throw new RangeError("ttlSeconds must be a finite positive number");
+    }
+
+    if (!Number.isFinite(clearIntervalSeconds) || clearIntervalSeconds < 0) {
+        throw new RangeError("clearIntervalSeconds must be a finite non-negative number");
+    }
+
     return {
-        collectionName: options.collectionName ?? options.collection ?? DEFAULT_COLLECTION_NAME,
-        ttlSeconds: options.ttlSeconds ?? DEFAULT_TTL_SECONDS,
-        clearIntervalSeconds: options.clearIntervalSeconds ?? options.clear_interval ?? 0,
+        collectionName,
+        ttlSeconds,
+        clearIntervalSeconds,
         autoCreateTtlIndex: options.autoCreateTtlIndex !== false
     };
+}
+
+function assertValidSid(sid: unknown): asserts sid is string {
+    if (typeof sid !== "string") {
+        throw new TypeError("Session ID must be a string");
+    }
 }
 
 function asSessionCollection(collection: unknown): SessionCollection {
@@ -100,10 +122,17 @@ function isValidDate(value: unknown): value is Date {
 }
 
 function resolveExpiresAt(sessionData: SessionData, ttlSeconds: number): Date {
-    const expires = sessionData.cookie.expires;
+    const expires: unknown = sessionData?.cookie?.expires;
 
     if (isValidDate(expires)) {
         return expires;
+    }
+
+    if (typeof expires === "string") {
+        const parsed = new Date(expires);
+        if (isValidDate(parsed)) {
+            return parsed;
+        }
     }
 
     return new Date(Date.now() + ttlSeconds * 1000);
@@ -144,6 +173,7 @@ abstract class CollectionBackedSessionStore extends session.Store {
 
     get(sid: string, callback: SessionValueCallback): void {
         void this.run(callback, async () => {
+            assertValidSid(sid);
             const document = await this.collection.findOne({ _id: sid });
 
             if (!document) {
@@ -161,6 +191,7 @@ abstract class CollectionBackedSessionStore extends session.Store {
 
     set(sid: string, sessionData: SessionData, callback?: StoreCallback): void {
         void this.run(callback, async () => {
+            assertValidSid(sid);
             const now = new Date();
             await this.collection.updateOne(
                 { _id: sid },
@@ -178,12 +209,14 @@ abstract class CollectionBackedSessionStore extends session.Store {
 
     destroy(sid: string, callback?: StoreCallback): void {
         void this.run(callback, async () => {
+            assertValidSid(sid);
             await this.collection.deleteOne({ _id: sid });
         });
     }
 
     touch(sid: string, sessionData: SessionData, callback?: StoreCallback): void {
         void this.run(callback, async () => {
+            assertValidSid(sid);
             await this.collection.updateOne(
                 { _id: sid },
                 {
@@ -200,10 +233,13 @@ abstract class CollectionBackedSessionStore extends session.Store {
     all(callback: SessionListCallback): void {
         void this.run(callback, async () => {
             const documents = await this.collection.find(activeFilter()).toArray();
-            return documents.reduce<{ [sid: string]: SessionData }>((sessions, document) => {
+            const sessions = Object.create(null) as { [sid: string]: SessionData };
+
+            for (const document of documents) {
                 sessions[document._id] = document.session;
-                return sessions;
-            }, {});
+            }
+
+            return sessions;
         });
     }
 
@@ -223,7 +259,7 @@ abstract class CollectionBackedSessionStore extends session.Store {
         return result.deletedCount ?? 0;
     }
 
-    private stopCleanupTimer(): void {
+    stopCleanupTimer(): void {
         if (this.cleanupTimer) {
             clearInterval(this.cleanupTimer);
             this.cleanupTimer = undefined;

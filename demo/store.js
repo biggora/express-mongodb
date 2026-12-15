@@ -19,11 +19,13 @@ async function main() {
 
     app.use(session({
         cookie: {
-            maxAge: 60000
+            maxAge: 60000,
+            httpOnly: true,
+            sameSite: "lax"
         },
-        secret: "Wild Express-MongoDB",
+        secret: process.env.SESSION_SECRET || "replace-this-demo-secret",
         resave: false,
-        saveUninitialized: true,
+        saveUninitialized: false,
         store: new MongoSessionStore({
             client: client,
             dbName: "test",
@@ -36,15 +38,14 @@ async function main() {
         try {
             req.session.views = (req.session.views || 0) + 1;
 
-            const sessions = await client
+            const sessionCount = await client
                 .db("test")
                 .collection(options.collectionName)
-                .find({})
-                .toArray();
+                .countDocuments({});
 
             res.json({
                 views: req.session.views,
-                sessions: sessions
+                sessionCount: sessionCount
             });
         } catch (err) {
             next(err);

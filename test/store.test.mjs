@@ -389,7 +389,7 @@ test("clear_interval alias enables internal expired-session cleanup", async () =
 
     assert.equal(deletedCount, 1);
     assert.equal(await callStore(store, "length"), 1);
-    store["stopCleanupTimer"]();
+    store.stopCleanupTimer();
 });
 
 test("destroy and clear remove sessions through callbacks", async () => {
@@ -405,4 +405,56 @@ test("destroy and clear remove sessions through callbacks", async () => {
     await callStore(store, "clear");
 
     assert.equal(await callStore(store, "length"), 0);
+});
+
+test("non-string session IDs are rejected to prevent NoSQL operator injection", async () => {
+    const {MongoSessionStore} = await import("../dist/esm/index.js");
+    const store = new MongoSessionStore({client, dbName: "native-store"});
+
+    await callStore(store, "set", "sid-valid", futureSession("safe"));
+
+    await assert.rejects(() => callStore(store, "get", {$ne: null}), TypeError);
+    await assert.rejects(() => callStore(store, "set", {$ne: null}, futureSession("bad")), TypeError);
+    await assert.rejects(() => callStore(store, "destroy", {$ne: null}), TypeError);
+    await assert.rejects(() => callStore(store, "touch", {$ne: null}, futureSession("bad")), TypeError);
+
+    assert.equal(await callStore(store, "length"), 1);
+});
+
+test("all() returns a null-prototype map immune to __proto__ session IDs", async () => {
+    const {MongoSessionStore} = await import("../dist/esm/index.js");
+    const store = new MongoSessionStore({client, dbName: "native-store"});
+
+    await callStore(store, "set", "__proto__", futureSession("proto-user"));
+    await callStore(store, "set", "normal", futureSession("normal-user"));
+
+    const all = await callStore(store, "all");
+
+    assert.equal(Object.getPrototypeOf(all), null);
+    assert.equal(all.normal.user, "normal-user");
+    assert.equal(all["__proto__"].user, "proto-user");
+    assert.equal(({}).user, undefined);
+});
+
+test("invalid store options throw RangeError", async () => {
+    const {MongoSessionStore} = await import("../dist/esm/index.js");
+
+    assert.throws(() => new MongoSessionStore({client, dbName: "native-store", collectionName: "   "}), RangeError);
+    assert.throws(() => new MongoSessionStore({client, dbName: "native-store", ttlSeconds: 0}), RangeError);
+    assert.throws(() => new MongoSessionStore({client, dbName: "native-store", ttlSeconds: Number.NaN}), RangeError);
+    assert.throws(() => new MongoSessionStore({client, dbName: "native-store", clearIntervalSeconds: -1}), RangeError);
+});
+
+test("set parses ISO string cookie.expires values", async () => {
+    const {MongoSessionStore} = await import("../dist/esm/index.js");
+    const store = new MongoSessionStore({client, dbName: "native-store", ttlSeconds: 60});
+    const expected = new Date(Date.now() + 180_000);
+
+    await callStore(store, "set", "sid-iso", {
+        cookie: {expires: expected.toISOString(), originalMaxAge: 180_000},
+        user: "iso-user"
+    });
+
+    const stored = await client.db("native-store").collection("session").findOne({_id: "sid-iso"});
+    assert.equal(stored.expiresAt.getTime(), expected.getTime());
 });

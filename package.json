@@ -1,8 +1,11 @@
 {
   "name": "express-mongodb",
-  "description": "MongoDB session store for Express",
+  "description": "MongoDB and Mongoose session store for Express (express-session)",
   "version": "1.0.1",
-  "homepage": "https://github.com/biggora/express-mongodb/",
+  "homepage": "https://github.com/biggora/express-mongodb#readme",
+  "bugs": {
+    "url": "https://github.com/biggora/express-mongodb/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/biggora/express-mongodb.git"
@@ -11,12 +14,18 @@
   "license": "MIT",
   "keywords": [
     "mongodb",
-    "session",
-    "store",
-    "express",
-    "middleware",
     "mongoose",
-    "express-session"
+    "express",
+    "express-session",
+    "session",
+    "session-store",
+    "store",
+    "middleware",
+    "typescript",
+    "esm",
+    "commonjs",
+    "ttl",
+    "nodejs"
   ],
   "type": "module",
   "main": "./dist/cjs/index.cjs",
